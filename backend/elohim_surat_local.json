@@ -1,0 +1,79 @@
+{
+  "users": [
+    {
+      "id": 1,
+      "username": "admin@elohimgroup.co.id",
+      "password_hash": "$2a$10$SR2Z0O/znveO7Di.q7ibSujiV8aBFYnTOefEL3NmuJidyLeQqkVXa",
+      "name": "Admin",
+      "role": "admin",
+      "jabatan": "Kepala Administrasi"
+    },
+    {
+      "id": 2,
+      "username": "karyawan@elohimgroup.co.id",
+      "password_hash": "$2a$10$LkCbRn8qo2iqz.z4BG0i9uiUsO4z9hnjgcqwYoj5Cr4aLZ1zyUSvO",
+      "name": "Nadya",
+      "role": "karyawan",
+      "jabatan": "Staf Operasional"
+    },
+    {
+      "id": 3,
+      "username": "nana@elohimgroup.co.id",
+      "password_hash": "$2a$10$QhwuWZepKKP44LK8J95mPu5Sy4GFLKrUOGqWkgZoAMEWgTsWsnW36",
+      "name": "nana",
+      "role": "karyawan",
+      "jabatan": "staff"
+    }
+  ],
+  "surat": [
+    {
+      "id": 1,
+      "type": "masuk",
+      "agenda": "SM-001",
+      "nomor": "045/PT-MS/XI/2026",
+      "tanggal": "2026-11-20",
+      "pihak": "PT Mitra Sejahtera Abadi",
+      "perihal": "Penawaran Kerjasama Pengadaan Logistik Q1 2027",
+      "kategori": "Kerjasama / Kontrak",
+      "status": "Belum Diproses",
+      "catatan": "Menunggu tinjauan Direktur Operasional."
+    },
+    {
+      "id": 2,
+      "type": "masuk",
+      "agenda": "SM-002",
+      "nomor": "INV/2026/XI/882",
+      "tanggal": "2026-11-18",
+      "pihak": "CV Cahaya Digital Makassar",
+      "perihal": "Tagihan Pemeliharaan Server & Jaringan Kantor",
+      "kategori": "Keuangan / Tagihan",
+      "status": "Diproses",
+      "catatan": "Diteruskan ke Divisi Finance."
+    },
+    {
+      "id": 3,
+      "type": "keluar",
+      "agenda": "SK-001",
+      "nomor": "024/EG-DIR/XI/2026",
+      "tanggal": "2026-11-21",
+      "pihak": "PT Nusantara Energi Prima",
+      "perihal": "Surat Balasan Persetujuan Addendum Kontrak Vendor",
+      "kategori": "Kerjasama / Kontrak",
+      "status": "Terkirim",
+      "catatan": "Dikirim via kurir ekspres."
+    },
+    {
+      "id": 4,
+      "type": "keluar",
+      "agenda": "SK-002",
+      "nomor": "023/EG-HRD/XI/2026",
+      "tanggal": "2026-11-16",
+      "pihak": "Seluruh Kepala Divisi Elohim Group",
+      "perihal": "Edaran Jadwal Evaluasi Kinerja Akhir Tahun 2026",
+      "kategori": "HR / Internal",
+      "status": "Terkirim",
+      "catatan": "Didistribusikan ke seluruh divisi."
+    }
+  ],
+  "nextSuratId": 5
+}
