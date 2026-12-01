@@ -132,15 +132,7 @@ function readLocalDb() {
     fs.writeFileSync(LOCAL_DB_FILE, JSON.stringify(initial, null, 2));
     return initial;
   }
-  const data = JSON.parse(fs.readFileSync(LOCAL_DB_FILE, 'utf8'));
-  if (Array.isArray(data.users)) {
-    const admin = data.users.find((user) => user.role === 'admin');
-    if (admin && admin.name !== 'Admin') {
-      admin.name = 'Admin';
-      fs.writeFileSync(LOCAL_DB_FILE, JSON.stringify(data, null, 2));
-    }
-  }
-  return data;
+  return JSON.parse(fs.readFileSync(LOCAL_DB_FILE, 'utf8'));
 }
 
 function writeLocalDb(data) {
@@ -191,10 +183,6 @@ async function ensureDbInitialized() {
           ]
         );
       }
-
-      await pool.query(
-        "UPDATE users SET name = 'Admin' WHERE username = 'admin@elohimgroup.co.id'"
-      );
 
       const { rows: suratRows } = await pool.query('SELECT COUNT(*)::int AS count FROM surat');
       if (suratRows[0].count === 0) {
@@ -292,6 +280,87 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
 
 app.get('/api/auth/me', authenticateToken, (req, res) => {
   res.json({ user: req.user });
+});
+
+app.put('/api/auth/me', authenticateToken, requireRole('admin'), async (req, res) => {
+  try {
+    await ensureDbInitialized();
+    const name = cleanStr(req.body.name, 150);
+    const username = cleanStr(req.body.username, 120).toLowerCase();
+    const jabatan = cleanStr(req.body.jabatan, 100);
+    const currentPassword = String(req.body.currentPassword || '');
+    const newPassword = String(req.body.newPassword || '');
+
+    if (!name || !username || !jabatan || !currentPassword) {
+      return res.status(400).json({ message: 'Nama, email, jabatan, dan kata sandi saat ini wajib diisi.' });
+    }
+    if (newPassword && newPassword.length < 6) {
+      return res.status(400).json({ message: 'Kata sandi baru minimal 6 karakter.' });
+    }
+
+    let user;
+    let localDb;
+    if (USE_POSTGRES) {
+      const { rows } = await pool.query(
+        'SELECT * FROM users WHERE id = $1 AND role = $2 LIMIT 1',
+        [req.user.id, 'admin']
+      );
+      user = rows[0];
+    } else {
+      localDb = readLocalDb();
+      user = localDb.users.find((entry) => entry.id === req.user.id && entry.role === 'admin');
+    }
+    if (!user) {
+      return res.status(404).json({ message: 'Akun Admin tidak ditemukan.' });
+    }
+    if (!bcrypt.compareSync(currentPassword, user.password_hash)) {
+      return res.status(401).json({ message: 'Kata sandi saat ini tidak sesuai.' });
+    }
+
+    if (USE_POSTGRES) {
+      const duplicate = await pool.query(
+        'SELECT id FROM users WHERE LOWER(username) = $1 AND id != $2 LIMIT 1',
+        [username, req.user.id]
+      );
+      if (duplicate.rows.length > 0) {
+        return res.status(409).json({ message: 'Email sudah digunakan akun lain.' });
+      }
+      const query = newPassword
+        ? 'UPDATE users SET username = $1, name = $2, jabatan = $3, password_hash = $4 WHERE id = $5 RETURNING id, username, name, role, jabatan'
+        : 'UPDATE users SET username = $1, name = $2, jabatan = $3 WHERE id = $4 RETURNING id, username, name, role, jabatan';
+      const values = newPassword
+        ? [username, name, jabatan, bcrypt.hashSync(newPassword, 10), req.user.id]
+        : [username, name, jabatan, req.user.id];
+      const { rows } = await pool.query(query, values);
+      user = rows[0];
+    } else {
+      if (localDb.users.some((entry) => entry.id !== req.user.id && entry.username.toLowerCase() === username)) {
+        return res.status(409).json({ message: 'Email sudah digunakan akun lain.' });
+      }
+      const userIndex = localDb.users.findIndex((entry) => entry.id === req.user.id && entry.role === 'admin');
+      localDb.users[userIndex] = {
+        ...localDb.users[userIndex],
+        username,
+        name,
+        jabatan,
+        ...(newPassword ? { password_hash: bcrypt.hashSync(newPassword, 10) } : {})
+      };
+      writeLocalDb(localDb);
+      user = localDb.users[userIndex];
+    }
+
+    const token = jwt.sign(
+      { id: user.id, username: user.username, name: user.name, role: user.role, jabatan: user.jabatan },
+      JWT_SECRET,
+      { expiresIn: JWT_EXPIRES_IN }
+    );
+    res.json({
+      token,
+      user: { id: user.id, username: user.username, name: user.name, role: user.role, jabatan: user.jabatan }
+    });
+  } catch (err) {
+    res.status(500).json({ message: err.message || 'Gagal memperbarui akun Admin.' });
+  }
 });
 
 // 6. Routes Karyawan (Hanya Admin)

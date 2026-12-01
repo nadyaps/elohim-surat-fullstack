@@ -4,7 +4,6 @@ import {
   Inbox,
   Send,
   ShieldCheck,
-  User,
   LogOut,
   Plus,
   Search,
@@ -22,7 +21,8 @@ import {
   KeyRound,
   ShieldAlert,
   Users,
-  Download
+  Download,
+  Settings
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import {
@@ -96,6 +96,7 @@ export default function App() {
   const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [loadingAuth, setLoadingAuth] = useState(false);
+  const [showFirstLoginGuide, setShowFirstLoginGuide] = useState(false);
 
   const [activeMenu, setActiveMenu] = useState('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -111,6 +112,16 @@ export default function App() {
     jabatan: '',
     password: ''
   });
+  const [showKaryawanPassword, setShowKaryawanPassword] = useState(false);
+  const [adminAccountForm, setAdminAccountForm] = useState({
+    name: '',
+    username: '',
+    jabatan: '',
+    currentPassword: '',
+    newPassword: ''
+  });
+  const [showAdminCurrentPassword, setShowAdminCurrentPassword] = useState(false);
+  const [showAdminNewPassword, setShowAdminNewPassword] = useState(false);
   const [searchMasuk, setSearchMasuk] = useState('');
   const [filterMasuk, setFilterMasuk] = useState('all');
   const [searchKeluar, setSearchKeluar] = useState('');
@@ -137,6 +148,25 @@ export default function App() {
     setTimeout(() => setToast(''), 2800);
   };
 
+  const showGuideIfFirstLogin = (user) => {
+    try {
+      if (localStorage.getItem(`eg_first_login_guide_seen_${user.id}`) !== 'true') {
+        setShowFirstLoginGuide(true);
+      }
+    } catch {
+      setShowFirstLoginGuide(true);
+    }
+  };
+
+  const dismissFirstLoginGuide = () => {
+    try {
+      localStorage.setItem(`eg_first_login_guide_seen_${currentUser.id}`, 'true');
+    } catch {
+      notify('Panduan ditutup, tetapi preferensi tidak dapat disimpan di browser ini.');
+    }
+    setShowFirstLoginGuide(false);
+  };
+
   const fetchSurat = async (authToken) => {
     const res = await fetch(`${API_URL}/api/surat`, {
       headers: { Authorization: `Bearer ${authToken}` }
@@ -156,13 +186,14 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!token) return;
+    if (!token || currentUser) return;
     fetch(`${API_URL}/api/auth/me`, {
       headers: { Authorization: `Bearer ${token}` }
     })
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((data) => {
         setCurrentUser(data.user);
+        showGuideIfFirstLogin(data.user);
         return fetchSurat(token).then(async () => {
           if (data.user.role === 'admin') {
             await fetchKaryawan(token);
@@ -176,7 +207,7 @@ export default function App() {
         setToken('');
         setCurrentUser(null);
       });
-  }, [token]);
+  }, [token, currentUser]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -202,6 +233,7 @@ export default function App() {
       } catch {}
       setToken(data.token);
       setCurrentUser(data.user);
+      showGuideIfFirstLogin(data.user);
       setActiveMenu('dashboard');
       await fetchSurat(data.token);
       if (data.user.role === 'admin') {
@@ -215,23 +247,13 @@ export default function App() {
     }
   };
 
-  const fillDemoAccount = (role) => {
-    if (role === 'admin') {
-      setLoginEmail('admin@elohimgroup.co.id');
-      setLoginPassword('Admin@2026');
-    } else {
-      setLoginEmail('karyawan@elohimgroup.co.id');
-      setLoginPassword('Karyawan@2026');
-    }
-    setLoginError('');
-  };
-
   const handleLogout = () => {
     try {
       localStorage.removeItem('eg_token');
     } catch {}
     setToken('');
     setCurrentUser(null);
+    setShowFirstLoginGuide(false);
     setSuratList([]);
     setKaryawanList([]);
     setKaryawanModal({ open: false, item: null });
@@ -281,6 +303,7 @@ export default function App() {
   const openAddKaryawan = () => {
     if (!isAdmin) return;
     setKaryawanForm({ name: '', username: '', jabatan: '', password: '' });
+    setShowKaryawanPassword(false);
     setKaryawanModal({ open: true, item: null });
   };
 
@@ -292,6 +315,7 @@ export default function App() {
       jabatan: item.jabatan,
       password: ''
     });
+    setShowKaryawanPassword(false);
     setKaryawanModal({ open: true, item });
   };
 
@@ -338,6 +362,65 @@ export default function App() {
       await fetchKaryawan(token);
       setKaryawanDeleteModal({ open: false, item: null });
       notify('Karyawan berhasil dihapus.');
+    } catch (err) {
+      notify(err.message);
+    }
+  };
+
+  const openAdminAccount = () => {
+    if (!isAdmin) return;
+    setAdminAccountForm({
+      name: currentUser.name,
+      username: currentUser.username,
+      jabatan: currentUser.jabatan,
+      currentPassword: '',
+      newPassword: ''
+    });
+    setShowAdminCurrentPassword(false);
+    setShowAdminNewPassword(false);
+    setActiveMenu('akun-admin');
+    setMobileMenuOpen(false);
+  };
+
+  const handleSaveAdminAccount = async (e) => {
+    e.preventDefault();
+    if (!isAdmin) return;
+    const payload = {
+      name: sanitizeInput(adminAccountForm.name),
+      username: sanitizeInput(adminAccountForm.username).toLowerCase(),
+      jabatan: sanitizeInput(adminAccountForm.jabatan),
+      currentPassword: adminAccountForm.currentPassword,
+      newPassword: adminAccountForm.newPassword
+    };
+
+    try {
+      const res = await fetch(`${API_URL}/api/auth/me`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Gagal memperbarui akun Admin.');
+
+      setToken(data.token);
+      setCurrentUser(data.user);
+      let sessionSaved = true;
+      try {
+        localStorage.setItem('eg_token', data.token);
+      } catch {
+        sessionSaved = false;
+      }
+      setAdminAccountForm({
+        ...data.user,
+        currentPassword: '',
+        newPassword: ''
+      });
+      notify(sessionSaved
+        ? 'Data akun Admin berhasil diperbarui.'
+        : 'Akun diperbarui, tetapi sesi tidak dapat disimpan di browser ini.');
     } catch (err) {
       notify(err.message);
     }
@@ -532,13 +615,6 @@ export default function App() {
             </div>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-100 flex items-start gap-2.5 text-xs text-indigo-900">
-            <ShieldCheck className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
-            <div>
-              <span className="font-semibold">Keamanan Web Aktif:</span> Autentikasi JWT, hashing bcrypt, proteksi rate-limit, dan kontrol akses berbasis role (RBAC).
-            </div>
-          </div>
-
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Email Akun</label>
@@ -594,27 +670,6 @@ export default function App() {
             </button>
           </form>
 
-          <div className="pt-4 border-t border-slate-200 space-y-2.5">
-            <p className="text-xs font-semibold text-slate-500 text-center">Isi Cepat Akun Demo:</p>
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => fillDemoAccount('admin')}
-                className="px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50/50 hover:bg-indigo-100 text-xs font-semibold text-indigo-700 flex items-center justify-center gap-1.5 transition-colors"
-              >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Akun Admin</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => fillDemoAccount('karyawan')}
-                className="px-3 py-2 rounded-xl border border-amber-200 bg-amber-50/50 hover:bg-amber-100 text-xs font-semibold text-amber-800 flex items-center justify-center gap-1.5 transition-colors"
-              >
-                <User className="w-3.5 h-3.5" />
-                <span>Akun Karyawan</span>
-              </button>
-            </div>
-          </div>
         </div>
       </div>
     );
@@ -717,6 +772,18 @@ export default function App() {
               </span>
             </button>
           )}
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={openAdminAccount}
+              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-colors ${
+                activeMenu === 'akun-admin' ? 'bg-indigo-50 text-indigo-700 font-semibold' : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <Settings className="w-4 h-4 shrink-0" />
+              <span>Akun Admin</span>
+            </button>
+          )}
         </nav>
 
         <div className="p-4 border-t border-slate-200 space-y-3">
@@ -763,9 +830,10 @@ export default function App() {
                 {activeMenu === 'masuk' && 'Surat Masuk'}
                 {activeMenu === 'keluar' && 'Surat Keluar'}
                 {activeMenu === 'karyawan' && 'Data Karyawan'}
+                {activeMenu === 'akun-admin' && 'Akun Admin'}
               </h1>
               <p className="text-xs text-slate-500 hidden sm:block truncate">
-                Elohim Group &bull; Sesi aman terautentikasi ({currentUser.role.toUpperCase()})
+                website keluar-masuk surat
               </p>
             </div>
           </div>
@@ -790,6 +858,100 @@ export default function App() {
         )}
 
         <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto space-y-6">
+          {activeMenu === 'akun-admin' && isAdmin && (
+            <section className="max-w-2xl bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="px-6 py-5 border-b border-slate-200">
+                <h2 className="text-base font-bold text-slate-900">Pengaturan Akun Admin</h2>
+                <p className="text-sm text-slate-500 mt-1">Ubah nama, email, jabatan, atau kata sandi.</p>
+              </div>
+              <form onSubmit={handleSaveAdminAccount} className="p-6 space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Nama *</label>
+                  <input
+                    type="text"
+                    required
+                    value={adminAccountForm.name}
+                    onChange={(e) => setAdminAccountForm({ ...adminAccountForm, name: e.target.value })}
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Email / Username *</label>
+                  <input
+                    type="email"
+                    required
+                    value={adminAccountForm.username}
+                    onChange={(e) => setAdminAccountForm({ ...adminAccountForm, username: e.target.value })}
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Jabatan *</label>
+                  <input
+                    type="text"
+                    required
+                    value={adminAccountForm.jabatan}
+                    onChange={(e) => setAdminAccountForm({ ...adminAccountForm, jabatan: e.target.value })}
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div className="border-t border-slate-100 pt-4 space-y-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Kata Sandi Saat Ini *</label>
+                    <div className="relative">
+                      <input
+                        type={showAdminCurrentPassword ? 'text' : 'password'}
+                        required
+                        autoComplete="current-password"
+                        value={adminAccountForm.currentPassword}
+                        onChange={(e) => setAdminAccountForm({ ...adminAccountForm, currentPassword: e.target.value })}
+                        className="w-full px-3 pr-24 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowAdminCurrentPassword((visible) => !visible)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-slate-500 hover:text-slate-700"
+                      >
+                        {showAdminCurrentPassword ? 'Sembunyikan' : 'Lihat'}
+                      </button>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-1">Diperlukan untuk memverifikasi perubahan akun.</p>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Kata Sandi Baru</label>
+                    <div className="relative">
+                      <input
+                        type={showAdminNewPassword ? 'text' : 'password'}
+                        minLength={6}
+                        autoComplete="new-password"
+                        value={adminAccountForm.newPassword}
+                        onChange={(e) => setAdminAccountForm({ ...adminAccountForm, newPassword: e.target.value })}
+                        placeholder="Kosongkan jika tidak ingin mengganti kata sandi"
+                        className="w-full px-3 pr-24 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowAdminNewPassword((visible) => !visible)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-slate-500 hover:text-slate-700"
+                      >
+                        {showAdminNewPassword ? 'Sembunyikan' : 'Lihat'}
+                      </button>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-1">Minimal 6 karakter jika ingin mengganti.</p>
+                  </div>
+                </div>
+                <div className="pt-2 flex justify-end border-t border-slate-100">
+                  <button
+                    type="submit"
+                    className="px-5 py-2 rounded-xl text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white"
+                  >
+                    Simpan Perubahan
+                  </button>
+                </div>
+              </form>
+            </section>
+          )}
+
           {activeMenu === 'dashboard' && (
             <>
               {isAdmin && (
@@ -1161,6 +1323,63 @@ export default function App() {
         </main>
       </div>
 
+      {showFirstLoginGuide && currentUser && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-4">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="first-login-guide-title"
+            className="bg-white rounded-2xl shadow-xl max-w-lg w-full overflow-hidden"
+          >
+            <div className="px-6 py-5 border-b border-slate-200">
+              <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600">Panduan awal</p>
+              <h2 id="first-login-guide-title" className="text-lg font-bold text-slate-900 mt-1">
+                Selamat datang, {currentUser.name}
+              </h2>
+              <p className="text-sm text-slate-600 mt-1">Berikut cara menggunakan sistem surat:</p>
+            </div>
+            <div className="p-6 space-y-4 text-sm text-slate-700">
+              <div>
+                <p className="font-semibold text-slate-900">1. Lihat ringkasan</p>
+                <p className="mt-0.5">Dashboard menampilkan ringkasan dan statistik surat.</p>
+              </div>
+              <div>
+                <p className="font-semibold text-slate-900">2. Cari dan kelola daftar surat</p>
+                <p className="mt-0.5">
+                  Buka Surat Masuk atau Surat Keluar untuk mencari surat serta menyaring berdasarkan status dan bulan.
+                  Tombol Ekspor Excel mengunduh daftar sesuai filter yang dipilih.
+                </p>
+              </div>
+              {currentUser.role === 'admin' ? (
+                <div>
+                  <p className="font-semibold text-slate-900">3. Kelola data</p>
+                  <p className="mt-0.5">
+                    Admin dapat menambah, mengubah, dan menghapus surat. Menu Data Karyawan digunakan untuk mengelola
+                    identitas serta akun login karyawan.
+                  </p>
+                </div>
+              ) : (
+                <div>
+                  <p className="font-semibold text-slate-900">3. Akses karyawan</p>
+                  <p className="mt-0.5">
+                    Akun karyawan dapat melihat dan mencari surat serta mengunduh ekspor, tetapi tidak dapat mengubah data.
+                  </p>
+                </div>
+              )}
+            </div>
+            <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex justify-end">
+              <button
+                type="button"
+                onClick={dismissFirstLoginGuide}
+                className="px-5 py-2 rounded-xl text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white"
+              >
+                Mulai menggunakan
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
       {karyawanModal.open && isAdmin && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="bg-white rounded-2xl shadow-xl max-w-lg w-full">
@@ -1214,15 +1433,24 @@ export default function App() {
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Kata Sandi {karyawanModal.item ? '(kosongkan jika tidak diubah)' : '*'}
                 </label>
-                <input
-                  type="password"
-                  required={!karyawanModal.item}
-                  minLength={6}
-                  value={karyawanForm.password}
-                  onChange={(e) => setKaryawanForm({ ...karyawanForm, password: e.target.value })}
-                  placeholder="Minimal 6 karakter"
-                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
+                <div className="relative">
+                  <input
+                    type={showKaryawanPassword ? 'text' : 'password'}
+                    required={!karyawanModal.item}
+                    minLength={6}
+                    value={karyawanForm.password}
+                    onChange={(e) => setKaryawanForm({ ...karyawanForm, password: e.target.value })}
+                    placeholder="Minimal 6 karakter"
+                    className="w-full px-3 pr-24 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowKaryawanPassword((visible) => !visible)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-slate-500 hover:text-slate-700"
+                  >
+                    {showKaryawanPassword ? 'Sembunyikan' : 'Lihat'}
+                  </button>
+                </div>
               </div>
               <div className="pt-2 flex justify-end gap-2.5 border-t border-slate-100">
                 <button
