@@ -136,7 +136,33 @@ function readLocalDb() {
 }
 
 function writeLocalDb(data) {
-  fs.writeFileSync(LOCAL_DB_FILE, JSON.stringify(data, null, 2));
+  try {
+    fs.writeFileSync(LOCAL_DB_FILE, JSON.stringify(data, null, 2));
+  } catch (err) {
+    if (err.code === 'EROFS' || err.code === 'EPERM' || err.code === 'EACCES') {
+      const storageError = new Error(
+        'Penyimpanan JSON lokal tidak dapat digunakan pada deployment. Atur variabel DATABASE_URL PostgreSQL pada hosting.'
+      );
+      storageError.code = 'STORAGE_NOT_PERSISTENT';
+      throw storageError;
+    }
+    throw err;
+  }
+}
+
+function storageErrorMessage(err, fallback) {
+  if (
+    err &&
+    (
+      err.code === 'STORAGE_NOT_PERSISTENT' ||
+      err.code === 'EROFS' ||
+      err.code === 'EPERM' ||
+      err.code === 'EACCES'
+    )
+  ) {
+    return 'Penyimpanan JSON lokal tidak dapat digunakan pada deployment. Atur variabel DATABASE_URL PostgreSQL pada hosting.';
+  }
+  return err.message || fallback;
 }
 
 let initPromise = null;
@@ -359,7 +385,7 @@ app.put('/api/auth/me', authenticateToken, requireRole('admin'), async (req, res
       user: { id: user.id, username: user.username, name: user.name, role: user.role, jabatan: user.jabatan }
     });
   } catch (err) {
-    res.status(500).json({ message: err.message || 'Gagal memperbarui akun Admin.' });
+    res.status(500).json({ message: storageErrorMessage(err, 'Gagal memperbarui akun Admin.') });
   }
 });
 
@@ -380,7 +406,7 @@ app.get('/api/karyawan', authenticateToken, requireRole('admin'), async (req, re
       .map(({ password_hash, ...user }) => user)
       .sort((a, b) => a.name.localeCompare(b.name)));
   } catch (err) {
-    res.status(500).json({ message: err.message || 'Gagal mengambil data karyawan.' });
+    res.status(500).json({ message: storageErrorMessage(err, 'Gagal mengambil data karyawan.') });
   }
 });
 
@@ -429,7 +455,7 @@ app.post('/api/karyawan', authenticateToken, requireRole('admin'), async (req, r
     const { password_hash, ...result } = newUser;
     res.status(201).json(result);
   } catch (err) {
-    res.status(500).json({ message: err.message || 'Gagal menambah karyawan.' });
+    res.status(500).json({ message: storageErrorMessage(err, 'Gagal menambah karyawan.') });
   }
 });
 
@@ -492,7 +518,7 @@ app.put('/api/karyawan/:id', authenticateToken, requireRole('admin'), async (req
     const { password_hash, ...result } = db.users[index];
     res.json(result);
   } catch (err) {
-    res.status(500).json({ message: err.message || 'Gagal memperbarui karyawan.' });
+    res.status(500).json({ message: storageErrorMessage(err, 'Gagal memperbarui karyawan.') });
   }
 });
 
@@ -516,7 +542,7 @@ app.delete('/api/karyawan/:id', authenticateToken, requireRole('admin'), async (
     writeLocalDb(db);
     res.json({ message: 'Karyawan berhasil dihapus.' });
   } catch (err) {
-    res.status(500).json({ message: err.message || 'Gagal menghapus karyawan.' });
+    res.status(500).json({ message: storageErrorMessage(err, 'Gagal menghapus karyawan.') });
   }
 });
 
@@ -595,7 +621,7 @@ app.post('/api/surat', authenticateToken, requireRole('admin'), async (req, res)
     writeLocalDb(db);
     res.status(201).json(newRow);
   } catch (err) {
-    res.status(500).json({ message: err.message || 'Gagal menyimpan surat.' });
+    res.status(500).json({ message: storageErrorMessage(err, 'Gagal menyimpan surat.') });
   }
 });
 
@@ -632,7 +658,7 @@ app.put('/api/surat/:id', authenticateToken, requireRole('admin'), async (req, r
     writeLocalDb(db);
     res.json(db.surat[idx]);
   } catch (err) {
-    res.status(500).json({ message: err.message || 'Gagal memperbarui surat.' });
+    res.status(500).json({ message: storageErrorMessage(err, 'Gagal memperbarui surat.') });
   }
 });
 
@@ -658,7 +684,7 @@ app.delete('/api/surat/:id', authenticateToken, requireRole('admin'), async (req
     writeLocalDb(db);
     res.json({ message: 'Surat berhasil dihapus.' });
   } catch (err) {
-    res.status(500).json({ message: err.message || 'Gagal menghapus surat.' });
+    res.status(500).json({ message: storageErrorMessage(err, 'Gagal menghapus surat.') });
   }
 });
 

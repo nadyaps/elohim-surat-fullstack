@@ -29,3 +29,18 @@ cd frontend
 npm install
 npm run dev
 ```
+
+## Deploy ke Vercel / Hosting Serverless
+
+Backend tidak boleh menggunakan penyimpanan `elohim_surat_local.json` pada hosting serverless karena filesystem deployment bersifat read-only dan tidak persisten.
+
+1. Buat database PostgreSQL (misalnya Neon atau Supabase).
+2. Tambahkan environment variable pada project backend:
+   - `DATABASE_URL`: connection string PostgreSQL
+   - `JWT_SECRET`: string acak minimal 32 karakter
+   - `CORS_ORIGIN`: URL frontend yang dipisahkan koma jika diperlukan
+   - `JWT_EXPIRES_IN`: contoh `8h`
+3. Deploy ulang backend.
+4. Pada project frontend, atur `VITE_API_URL` ke URL backend, lalu deploy ulang frontend.
+
+Local development dapat tetap menggunakan JSON lokal tanpa `DATABASE_URL`.
